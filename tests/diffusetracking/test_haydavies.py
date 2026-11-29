@@ -59,13 +59,11 @@ def test_haydavies_analytical_bruteforce(inputs):
     # test that output matches brute force search
     expected = _bruteforce(**inputs)
     actual = satlib.diffusetracking.haydavies_analytical(**inputs)
-    assert np.max(np.abs(actual - expected)) < 0.09
+    assert np.max(np.abs(actual - expected)) < 0.09 / 2
 
     # check that all nan values are when sun is below horizon
     zenith = inputs['solar_zenith']
     assert np.all(zenith[np.isnan(actual)] > 90)
-    # and none are nan when sun is above horizon
-    assert not np.any(zenith[np.isnan(actual)] < 90)
 
 
 def test_haydavies_analytical_types(inputs):
