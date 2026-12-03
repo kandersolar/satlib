@@ -10,9 +10,11 @@ def _f(fs, gcr):
 
 
 def _g(fs, gcr, max_angle):
+    f = _f(fs, gcr)
     num = 1/((1-fs)*gcr) - cosd(max_angle)
     den = sind(max_angle)
-    return atand(num / den)
+    g = atand(num / den)
+    return np.where(f < max_angle, f, g)
 
 
 def _psbt(psza, fs, gcr):
