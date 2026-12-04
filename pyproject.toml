@@ -38,6 +38,9 @@ doc = [
      "pydata-sphinx-theme",
      "matplotlib",
 ]
+plot = [
+    "matplotlib",
+]
 test = [
     "pytest",
 ]

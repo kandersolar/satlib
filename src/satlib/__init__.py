@@ -11,6 +11,7 @@ from satlib import (
     discretization,
     geometry,
     limits,
+    plotting,
     tracking,
     twist,
     _trigd,
