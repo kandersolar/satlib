@@ -1,13 +1,83 @@
 import numpy as np
 import pandas as pd
 import pvlib
-import satlib
 from satlib._trigd import sind, cosd, atand
 from satlib.limits import clip_speed
 from pvlib import tools
 
 
-def Antonanzas2018_model1(tracker_theta_ref,poa,ghi, timestamps,tracker_speed = 18.3,persistence_min = 5):
+
+def Antonanzas2018_model1(timestamps,tracker_theta_ref,surface_tilt,surface_azimuth,solar_zenith,solar_azimuth,ghi,dhi,dni,dni_extra,gcr,albedo=0.24, a_r=0.17,tracker_speed = 18.3,persistence_min = 5):
+    r"""
+    Antonanzas 2018 model 1 algorithm. 
+    1. Calculate effective POA from Antonanzas POA method 
+    2. Calculate effective GHI (add AOI losses)
+    3. Compare effective POA to effective GHI:
+        When GHI > POA for more than 5 mins, set the tracker to horizontal. (See section 4.2 of [1]_.)
+    4. When GHI < POA for more than 5 min, return to regular tracking.
+
+    Parameters
+    ----------
+    timestamps: pandas Datetime
+        Timestamps of the input values.
+    tracker_theta_ref : numeric
+        Reference tracker rotation angle. [°]
+    surface_tilt : numeric
+        Surface tilt from horizontal. [°]
+    surface_azimuth : numeric
+        Surface azimuth, degrees east of north. [°]
+    solar_zenith : Series
+        Solar zenith angle. [degrees]
+    solar_azimuth : numeric
+        Solar azimuth angle, degrees east of north. [°]
+    ghi : numeric
+        Global horizontal irradiance. [W/m^2]
+    dhi : numeric
+        Diffuse horizontal irradiance. [W/m^2]
+    dni : numeric
+        Direct normal irradiance. [W/m^2]
+    dni_extra : numeric
+        Extraterrestrial normal irradiance. [W/m^2]
+    gcr : float
+        Ground coverage ratio. [unitless]
+    albedo : numeric
+        Ground albedo. [unitless]
+    a_r : float, default 0.17
+        Angular loss coefficient of the Martin and Ruiz model, default taken from [1]. [unitless]
+    tracker_speed: float, default 18.3
+        Maximum tracker speed in degrees per minute. [°/min]
+    persistence_min: float, default 5
+        Time in minutes to hold a condition before changing set angle
+
+    Returns
+    -------
+    tracker_theta : numeric
+        New tracker rotation angle. [°]
+
+    References
+    ----------
+    .. [1] J. Antonanzas, R. Urraca, F. J. Martinez-de-Pison, and F. Antonanzas,
+        “Optimal solar tracking strategy to increase irradiance in the plane of 
+        array under cloudy conditions: A study across Europe,” Sol. Energy, vol. 
+        163, pp. 122-130, Mar. 2018,
+        :doi: `10.1016/j.solener.2018.01.080.`
+    """
+    # Calculate effective POA irradiance
+    poa_eff_ref = Antonanzas2018_POAcalc(
+    surface_tilt, surface_azimuth,
+    solar_zenith,solar_azimuth,
+    ghi,dhi,dni, dni_extra, gcr, albedo=albedo,a_r=a_r)
+
+    # Calculate effective GHI
+    ghi_eff = _effective_ghi(ghi,dhi,dni, solar_zenith, dni_extra,a_r=a_r)
+
+    #from POA and GHI, calculate tracker angle
+    tracker_theta = _Antonanzas2018_model1_calculation(tracker_theta_ref,poa_eff_ref,ghi_eff,timestamps,tracker_speed = tracker_speed,persistence_min = persistence_min)
+
+    return tracker_theta
+
+
+def _Antonanzas2018_model1_calculation(tracker_theta_ref,poa_eff,ghi_eff, timestamps,tracker_speed = 18.3,persistence_min = 5):
     r"""
     Calculate tracker angle according to Antonanzas 2018 model 1. 
     When GHI > POA for more than 5 mins, set the tracker to horizontal.
@@ -20,10 +90,10 @@ def Antonanzas2018_model1(tracker_theta_ref,poa,ghi, timestamps,tracker_speed = 
     ----------
     tracker_theta_ref : numeric
         Reference tracker rotation angle. [°]
-    POA : numeric
-        Plane-of-array irradiance at the reference tracker angle. [W/m^2]
-    GHI : numeric
-        Global horizontal irradiance. [W/m^2]
+    poa_eff : numeric
+        Effective plane-of-array irradiance at the reference tracker angle. [W/m^2]
+    ghi_eff : numeric
+        Effective global horizontal irradiance. [W/m^2]
     timestamps: pandas Datetime
         Timestamps of the tracker angles and irradiance values.
     tracker_speed: float, default 18.3
@@ -52,7 +122,7 @@ def Antonanzas2018_model1(tracker_theta_ref,poa,ghi, timestamps,tracker_speed = 
     ref = pd.Series(np.asarray(tracker_theta_ref, dtype=float), index=idx).fillna(0)
 
     # True where GHI > POA
-    flat_tracking_flag = pd.Series(np.asarray(ghi) > np.asarray(poa), index=idx)
+    flat_tracking_flag = pd.Series(np.asarray(ghi_eff) > np.asarray(poa_eff), index=idx)
 
     # Minutes between timesteps; the first row has no predecessor, so assume 1 min
     # Q: how does pvlib handle similar assumptions? verify.
@@ -146,8 +216,9 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
 
     # get hourly tilt angle 
     hourly_solarpos = pvlib.solarposition.get_solarposition(ghi_predicted_hrly_ts_center, lat, lon)
-    hourly_zenith   = hourly_solarpos['zenith']
-    hourly_theta    = (tracker_theta_ref.reindex(ghi_predicted_hrly_ts_center.union(ghi_predicted_hrly_ts_center)).interpolate(method='time', limit_area='inside').reindex(ghi_predicted_hrly_ts_center))
+    hourly_zenith = hourly_solarpos['zenith']
+    # get the tracker angle at each half hour by interpolating tracker_theta_ref
+    hourly_theta = tracker_theta_ref.reindex(tracker_theta_ref.index.union(ghi_predicted_hrly_ts_center)).interpolate('time').reindex(ghi_predicted_hrly_ts_center)
     hourly_tilt = pvlib.tracking.calc_surface_orientation(hourly_theta, axis_tilt=0, axis_azimuth=axis_azimuth)
 
     #calculate hourly extraterrestrial GHI
@@ -359,7 +430,7 @@ def _effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
 
     # find IAM for direct (beam) and diffuse irradiance
     iam_b = pvlib.iam.martin_ruiz(solar_zenith, a_r=a_r)
-    iam_d, _ = pvlib.iam.martin_ruiz_diffuse(0.0, a_r=a_r)
+    iam_d = pvlib.iam.martin_ruiz_diffuse(0.0, a_r=a_r)['sky']
 
     # derate direct and diffuse irradiance by the IAM
     direct_eff = np.maximum(dni * cosd(solar_zenith), 0) * iam_b
@@ -464,8 +535,10 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
 
     #calculate aoi losses according to Martin Ruiz (2001) IAM model (eq. 20-25)
     aoi = pvlib.irradiance.aoi(surface_tilt, surface_azimuth, solar_zenith, solar_azimuth)
-    iam_b = pvlib.iam.martin_ruiz(aoi,a_r=a_r) # get direct angular loss factor
-    iam_d, iam_r = pvlib.iam.martin_ruiz_diffuse(surface_tilt,a_r=a_r) #get diffuse and reflected loss factors
+    iam_b = pvlib.iam.martin_ruiz(aoi,a_r=a_r) # get direct AOI loss
+
+    iam_diffuse_out = pvlib.iam.martin_ruiz_diffuse(surface_tilt, a_r=a_r)
+    iam_d, iam_r = iam_diffuse_out['sky'], iam_diffuse_out['ground'] #get diffuse and reflected AOI loss
 
     #get direct irradiance on tilted plane
     direct_poa = np.maximum(dni * cosd(aoi),0) #eq. 12, modified
