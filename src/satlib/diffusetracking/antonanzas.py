@@ -142,6 +142,7 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     """
     #center-label the predicted GHI (shift timestamps)
     ghi_predicted_hrly_ts_center = ghi_predicted_hrly.index + pd.Timedelta('30min')
+    ghi_predicted_hrly = ghi_predicted_hrly.set_axis(ghi_predicted_hrly_ts_center)
 
     # get hourly tilt angle 
     hourly_solarpos = pvlib.solarposition.get_solarposition(ghi_predicted_hrly_ts_center, lat, lon)
