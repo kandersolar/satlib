@@ -12,4 +12,5 @@ from satlib.diffusetracking.kellygibson import (
 from satlib.diffusetracking.antonanzas import (
     Antonanzas2018_model1,
     Antonanzas2018_model2,
+    Antonanzas2018_POAcalc,
 )
