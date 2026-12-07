@@ -174,8 +174,8 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     hourly_flag_series = pd.Series(hourly_flat_flag, index=ghi_predicted_hrly_ts_center - pd.Timedelta('30min'))
     
     #reindex flat periods to timeseries of module tilt angle
-    reindexed_flat_flag = hourly_flag_series.reindex(ghi_predicted_hrly_ts_center, method='ffill').fillna(0).astype(bool)
-    tracker_theta = pd.Series(np.where(reindexed_flat_flag, 0.0, tracker_theta_ref),index=ghi_predicted_hrly_ts_center)
+    reindexed_flat_flag = hourly_flag_series.reindex(tracker_theta_ref.index, method='ffill').fillna(0).astype(bool)
+    tracker_theta = tracker_theta_ref.where(~reindexed_flat_flag, 0.0)
     
     #add tracker speed limit
     if tracker_speed is not None:
