@@ -155,9 +155,9 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
 
     #use BRL model to decompose GHI into DHI, DNI
     eqn_of_time = pvlib.solarposition.equation_of_time_spencer71(ghi_predicted_hrly_ts_center.dayofyear)
-    ast = apparentsolartime(ghi_predicted_hrly_ts_center, lon, eqn_of_time)
-    diffuse_frac = BRL_model_2010(ghi_predicted_hrly_ts_center, ghi_predicted_hrly, ghi_extra_hrly, ast, hourly_zenith)
-    forecast_dhi, forecast_dni = decomposition_from_DHIfrac(diffuse_frac, hourly_zenith, ghi_predicted_hrly)
+    ast = _apparentsolartime(ghi_predicted_hrly_ts_center, lon, eqn_of_time)
+    diffuse_frac = _BRL_model_2010(ghi_predicted_hrly_ts_center, ghi_predicted_hrly, ghi_extra_hrly, ast, hourly_zenith)
+    forecast_dhi, forecast_dni = _decomposition_from_DHIfrac(diffuse_frac, hourly_zenith, ghi_predicted_hrly)
 
     #calculate hourly POA
     poa_predicted_hrly = Antonanzas2018_POAcalc(
@@ -166,7 +166,7 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
         ghi_predicted_hrly, forecast_dhi, forecast_dni, dni_extra_hrly, gcr, albedo=albedo)
     
     #calculate effective GHI (after IAM losses)
-    ghi_eff_forecast = effective_ghi(ghi_predicted_hrly, forecast_dhi, forecast_dni, hourly_zenith, dni_extra_hrly)
+    ghi_eff_forecast = _effective_ghi(ghi_predicted_hrly, forecast_dhi, forecast_dni, hourly_zenith, dni_extra_hrly)
     
     #find hours where tracker should stow flat
     hourly_flat_flag = np.where(ghi_eff_forecast > poa_predicted_hrly, 1, 0)
@@ -189,7 +189,7 @@ BRL_COEFFICIENTS = {
                 'b3': -0.007, 'b4': 1.75, 'b5': 1.31},
 }
 
-def BRL_model_2010(timestamps,ghi,ghi_extra,ast,solar_zenith,model='generic'):
+def _BRL_model_2010(timestamps,ghi,ghi_extra,ast,solar_zenith,model='generic'):
     r"""
     Implement the BRL 2010 decomposition model.
     Find DHI fraction from clearness index, daily clearness index, 
@@ -266,7 +266,7 @@ def BRL_model_2010(timestamps,ghi,ghi_extra,ast,solar_zenith,model='generic'):
 
     return d
 
-def apparentsolartime(timestamps, lon, eqn_of_time):
+def _apparentsolartime(timestamps, lon, eqn_of_time):
     r"""
     Calculate the apparent solar time from the timestamp (center-label), longitude, and equation of time.
 
@@ -292,7 +292,7 @@ def apparentsolartime(timestamps, lon, eqn_of_time):
 
     return ast
 
-def decomposition_from_DHIfrac(d,solar_zenith,ghi):
+def _decomposition_from_DHIfrac(d,solar_zenith,ghi):
     r"""
     Take diffuse fraction, solar zenith angle, and GHI to calculate DHI and DNI.
 
@@ -325,7 +325,7 @@ def decomposition_from_DHIfrac(d,solar_zenith,ghi):
 
     return dhi, dni
 
-def effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
+def _effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
     r"""
     Find effective GHI (after IAM losses).
 
@@ -368,7 +368,7 @@ def effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
     #return effective GHI
     return ghi_eff
 
-def muneer_overcast_diffuse(surface_tilt, dhi):
+def _muneer_overcast_diffuse(surface_tilt, dhi):
     r"""
     Calculate diffuse irradiance POA component for overcast conditions from
     eq. 14 of Antonanzas (2018).
@@ -476,15 +476,15 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
     reflected_poa_eff = reflected_poa * iam_r # eq. 24
 
     #apply muneer model for diffuse irradiance on tilted plane eq. 15-16
-    diffuse_sunny = muneer2004(surface_tilt, surface_azimuth, dhi, ghi, dni_extra, solar_zenith=solar_zenith, solar_azimuth=solar_azimuth)
+    diffuse_sunny = _muneer2004(surface_tilt, surface_azimuth, dhi, ghi, dni_extra, solar_zenith=solar_zenith, solar_azimuth=solar_azimuth)
 
     #if overcast, apply correction for inter table shading (eq. 19)
     epsilon = atand(gcr*sind(surface_tilt)/(1-gcr*cosd(surface_tilt))) #derived from 2D geometry
     beta_prime = 180 - epsilon #complementary angle
 
     # eq. 19 - add some inter table shading to diffuse irradiance, but only when overcast
-    cloudy_diffuse_poa_uncorr = muneer_overcast_diffuse(surface_tilt, dhi)
-    cloudy_diffuse_poa_factor = muneer_overcast_diffuse(beta_prime, dhi) # diffuse irradiance blocked by adjacent rows
+    cloudy_diffuse_poa_uncorr = _muneer_overcast_diffuse(surface_tilt, dhi)
+    cloudy_diffuse_poa_factor = _muneer_overcast_diffuse(beta_prime, dhi) # diffuse irradiance blocked by adjacent rows
     diffuse_overcast = cloudy_diffuse_poa_uncorr - cloudy_diffuse_poa_factor
 
     # when kt_prime <0.3, use eq. 14. Otherwise use regular Muneer 2004 (eq. 15-16)
@@ -510,7 +510,7 @@ https://github.com/pvlib/pvlib-python/pull/2184
 written by BernatNicolau.
 """
 
-def muneer2004(surface_tilt, surface_azimuth, dhi, ghi, dni_extra,
+def _muneer2004(surface_tilt, surface_azimuth, dhi, ghi, dni_extra,
                solar_zenith=None, solar_azimuth=None, projection_ratio=None,
                location="southern_europe"):
     '''

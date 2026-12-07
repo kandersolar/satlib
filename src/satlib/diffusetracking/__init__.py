@@ -8,3 +8,8 @@ from satlib.diffusetracking.kellygibson import (
     kellygibson2009_tracking2,
     kellygibson2009_tracking3,
 )
+
+from satlib.diffusetracking.antonanzas import (
+    Antonanzas2018_model1,
+    Antonanzas2018_model2,
+)
