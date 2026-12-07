@@ -358,7 +358,7 @@ def _effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
 
     # find IAM for direct (beam) and diffuse irradiance
     iam_b = pvlib.iam.martin_ruiz(solar_zenith, a_r=a_r)
-    iam_d = pvlib.iam.martin_ruiz_diffuse(0.0, a_r=a_r)['sky']      
+    iam_d, _ = pvlib.iam.martin_ruiz_diffuse(0.0, a_r=a_r)
 
     # derate direct and diffuse irradiance by the IAM
     direct_eff = np.maximum(dni * cosd(solar_zenith), 0) * iam_b
@@ -464,8 +464,7 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
     #calculate aoi losses according to Martin Ruiz (2001) IAM model (eq. 20-25)
     aoi = pvlib.irradiance.aoi(surface_tilt, surface_azimuth, solar_zenith, solar_azimuth)
     iam_b = pvlib.iam.martin_ruiz(aoi,a_r=a_r) # get direct angular loss factor
-    iam_diffuse_out = pvlib.iam.martin_ruiz_diffuse(surface_tilt,a_r=a_r) #get diffuse and reflected loss factors
-    iam_d, iam_r = iam_diffuse_out['sky'], iam_diffuse_out['ground']
+    iam_d, iam_r = pvlib.iam.martin_ruiz_diffuse(surface_tilt,a_r=a_r) #get diffuse and reflected loss factors
 
     #get direct irradiance on tilted plane
     direct_poa = np.maximum(dni * cosd(aoi),0) #eq. 12, modified
