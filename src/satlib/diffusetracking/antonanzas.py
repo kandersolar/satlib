@@ -64,9 +64,9 @@ def Antonanzas2018_model1(timestamps,tracker_theta_ref,surface_tilt,surface_azim
     """
     # Calculate effective POA irradiance
     poa_eff_ref = Antonanzas2018_POAcalc(
-    surface_tilt, surface_azimuth,
-    solar_zenith,solar_azimuth,
-    ghi,dhi,dni, dni_extra, gcr, albedo=albedo,a_r=a_r)
+                    surface_tilt, surface_azimuth,
+                    solar_zenith,solar_azimuth,
+                    ghi,dhi,dni, dni_extra, gcr, albedo=albedo,a_r=a_r)
 
     # Calculate effective GHI
     ghi_eff = _effective_ghi(ghi,dhi,dni, solar_zenith, dni_extra,a_r=a_r)
@@ -118,20 +118,19 @@ def _Antonanzas2018_model1_calculation(tracker_theta_ref,poa_eff,ghi_eff, timest
     # Build DatetimeIndex from timestamps 
     idx = pd.DatetimeIndex(timestamps)
 
-    # Reference tracker angle on ts index. assume NaN values are 0 degrees
+    # Reference tracker angle with timestamp index. assume NaN values (nighttime) = 0 tilt
     ref = pd.Series(np.asarray(tracker_theta_ref, dtype=float), index=idx).fillna(0)
 
     # True where GHI > POA
     flat_tracking_flag = pd.Series(np.asarray(ghi_eff) > np.asarray(poa_eff), index=idx)
 
-    # Minutes between timesteps; the first row has no predecessor, so assume 1 min
-    # Q: how does pvlib handle similar assumptions? verify.
+    # Minutes between timesteps, assume 1 min for first row
     dt = idx.to_series().diff().dt.total_seconds().div(60).fillna(1.0)
 
-    # Label each tracking block with a unique id
+    # Label each tracking period with a unique id
     run_id = (flat_tracking_flag != flat_tracking_flag.shift()).cumsum()
 
-    # Minutes the current condition has lasted (sum of dt for each block)
+    # Minutes in the current condition
     run_min = dt.groupby(run_id).cumsum()
 
     # if GHI > POA for over persistence_min, enter = true
@@ -140,26 +139,25 @@ def _Antonanzas2018_model1_calculation(tracker_theta_ref,poa_eff,ghi_eff, timest
     # if GHI <= POA for over persistence_min, enter = false
     leave = ~flat_tracking_flag & (run_min >= persistence_min)
 
-    # create "state variable: 1.0 = enter flat, 0.0 = leave flat, NaN = no event
-    # note: this might not be working?
+    # create "state" variable: 1.0 = enter diffuse tracking, 0.0 = enter reference tracking, NaN = stay in this mode
     state = pd.Series(np.where(enter, 1.0, np.where(leave, 0.0, np.nan)), index=idx)
 
-    # hold tracking mode until a new event occurs
+    # fill tracking mode forward over nans (stay in tracking mode until change in state variable)
     flat = state.ffill().fillna(0).astype(bool)
 
-    # start moving tracker in the timestep after the condition is met
+    # start moving tracker in timestamp after the persistence condition is met
     flat = flat.shift(1, fill_value=False)
 
-    # Target angle: 0° (horizontal) when flat, otherwise the reference tracking angle
+    # Target angle: 0° when flat, otherwise reference tracking angle
     target = ref.where(~flat, 0.0)
 
-    # apply tracker speed limit with a lag
+    # apply tracker speed limit with lag
     tracker_theta = clip_speed(target, tracker_speed, how="lag")
     
     return tracker_theta
 
 
-def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albedo=0.2,axis_azimuth=180,tracker_speed = None,persistence_min = 5):
+def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albedo=0.2,axis_azimuth=180,tracker_speed = 18.3,min_ghi = 10):
     r"""
     Calculate tracker angle according to Antonanzas 2018 model 2. 
     Take hourly numerical weather prediction (NWP) of GHI as a 24 hr forecast starting at 00:00 [1]_.
@@ -177,6 +175,7 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     ----------
     tracker_theta_ref : Series
         Center-label reference tracker rotation angle with hourly or sub-hourly DatetimeIndex. [°]
+        NaN assumed to be 0 degrees.
     ghi_predicted_hrly : Series
         LEFT-LABEL predicted hourly global horizontal irradiance with hourly DatetimeIndex. [W/m^2] 
     lat : float
@@ -190,8 +189,11 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     axis_azimuth : float, default 180
         Compass direction along which the tracker axis is oriented.
         Clockwise from north. [°]
-    tracker_speed: float or None, default None
+    tracker_speed: float, default 18.3
         Maximum tracker speed in degrees per minute. [°/min]
+    min_ghi : float, default 10 [W/m2]
+        Minimum predicted hourly GHI required to stow flat. 
+        Added to prevent diffuse tracking at sunrise/sunset when not cloudy.
 
     Returns
     -------
@@ -210,6 +212,9 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
         with multiple predictors,” Renew. Energy, vol. 35, no. 2, pp. 478-483, Feb. 2010.
         :doi: `10.1016/j.renene.2009.07.018`
     """
+    # assume missing angles (nighttime) are set to 0 
+    tracker_theta_ref = tracker_theta_ref.fillna(0)
+
     #center-label the predicted GHI (shift timestamps)
     ghi_predicted_hrly_ts_center = ghi_predicted_hrly.index + pd.Timedelta('30min')
     ghi_predicted_hrly = ghi_predicted_hrly.set_axis(ghi_predicted_hrly_ts_center)
@@ -241,7 +246,7 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     ghi_eff_forecast = _effective_ghi(ghi_predicted_hrly, forecast_dhi, forecast_dni, hourly_zenith, dni_extra_hrly)
     
     #find hours where tracker should stow flat
-    hourly_flat_flag = np.where(ghi_eff_forecast > poa_predicted_hrly, 1, 0)
+    hourly_flat_flag = np.where((ghi_eff_forecast > poa_predicted_hrly) & (ghi_predicted_hrly >= min_ghi), 1, 0)
     hourly_flag_series = pd.Series(hourly_flat_flag, index=ghi_predicted_hrly_ts_center - pd.Timedelta('30min'))
     
     #reindex flat periods to timeseries of module tilt angle
@@ -249,8 +254,7 @@ def Antonanzas2018_model2(tracker_theta_ref,ghi_predicted_hrly,lat,lon,gcr,albed
     tracker_theta = tracker_theta_ref.where(~reindexed_flat_flag, 0.0)
     
     #add tracker speed limit
-    if tracker_speed is not None:
-        tracker_theta = clip_speed(tracker_theta, tracker_speed, how='lag')
+    tracker_theta = clip_speed(tracker_theta, tracker_speed, how='lag')
 
     return tracker_theta
 
@@ -433,8 +437,8 @@ def _effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
     iam_d = pvlib.iam.martin_ruiz_diffuse(0.0, a_r=a_r)['sky']
 
     # derate direct and diffuse irradiance by the IAM
-    direct_eff = np.maximum(dni * cosd(solar_zenith), 0) * iam_b
-    diffuse_eff = dhi * np.where(overcast, iam_d, iam_b)
+    direct_eff = np.maximum(dni * cosd(solar_zenith), 0) * iam_b #antonanzas eq. 23
+    diffuse_eff = dhi * np.where(overcast, iam_d, iam_b) #antonanzas eq. 25
     ghi_eff = direct_eff + diffuse_eff
 
     #return effective GHI
@@ -443,7 +447,8 @@ def _effective_ghi(ghi, dhi, dni, solar_zenith, dni_extra, a_r=0.17):
 def _muneer_overcast_diffuse(surface_tilt, dhi):
     r"""
     Calculate diffuse irradiance POA component for overcast conditions from
-    eq. 14 of Antonanzas (2018).
+    eq. 14 of Antonanzas 2018.
+    Muneer 1990 model _[2] with coefficients chosen by Antonanzas 2018 _[1].
     
     Parameters
     ----------
@@ -464,11 +469,13 @@ def _muneer_overcast_diffuse(surface_tilt, dhi):
     array under cloudy conditions: A study across Europe,” Sol. Energy, 
     vol. 163, pp. 122-130, Mar. 2018, 
     doi: 10.1016/j.solener.2018.01.080.
-    
+    .. [2] T. Muneer, "Solar radiation model for Europe," 
+    Building Services Engineering Research and Technology, 
+    vol. 11, no. 4, pp. 153-163, 1990, 
+    doi: 10.1177/014362449001100405.
     """
 
-    beta = np.radians(surface_tilt)
-    T = (1 + np.cos(beta)) / 2 + 0.25227 * (np.sin(beta) - beta*np.cos(beta) - np.pi*(np.sin(beta/2)**2))
+    T = (1 + cosd(surface_tilt)) / 2 + 0.25227 * (sind(surface_tilt) - np.radians(surface_tilt)*cosd(surface_tilt) - np.pi*(sind(surface_tilt/2)**2))
     poa_diffuse = dhi * T
 
     return poa_diffuse
@@ -483,7 +490,7 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
 
     1. DNI on poa: G_{direct} = DNI * cos(theta_i) (eq. 12 adapted for DNI)
     2. Reflected irradiance on poa: G_{ground} = GHI * albedo * (1 - cos(beta))/2 (eq. 13)
-    3. Diffuse irradiance on poa: Muneer model (1990)(eq. 14-16, taken from pvlib PR here)
+    3. Diffuse irradiance on poa: Muneer model (eq. 14-16, taken from pvlib PR below)
     4. Apply Martin Ruiz (2001) IAM model to each component (eq. 20-25, taken from pvlib here)
     5. Total irradiance = G_{poa} = G_{direct} + G_{ground} + G_{sky\,diffuse} (eq. 26)
 
@@ -524,7 +531,10 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
         “Optimal solar tracking strategy to increase irradiance in the plane of 
         array under cloudy conditions: A study across Europe,” Sol. Energy, 
         vol. 163, pp. 122-130, Mar. 2018, doi: 10.1016/j.solener.2018.01.080.
-        [2] textbook that gave muneer 2004
+    ..  [2] T. Muneer, "Solar radiation model for Europe," 
+        Building Services Engineering Research and Technology, 
+        vol. 11, no. 4, pp. 153-163, 1990, 
+        doi: 10.1177/014362449001100405.
 
     """
     #get clearness index to create "overcast" flag
@@ -535,10 +545,10 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
 
     #calculate aoi losses according to Martin Ruiz (2001) IAM model (eq. 20-25)
     aoi = pvlib.irradiance.aoi(surface_tilt, surface_azimuth, solar_zenith, solar_azimuth)
-    iam_b = pvlib.iam.martin_ruiz(aoi,a_r=a_r) # get direct AOI loss
+    iam_b = pvlib.iam.martin_ruiz(aoi,a_r=a_r) # direct IAM
 
     iam_diffuse_out = pvlib.iam.martin_ruiz_diffuse(surface_tilt, a_r=a_r)
-    iam_d, iam_r = iam_diffuse_out['sky'], iam_diffuse_out['ground'] #get diffuse and reflected AOI loss
+    iam_d, iam_r = iam_diffuse_out['sky'], iam_diffuse_out['ground'] # diffuse and ground reflected IAMs
 
     #get direct irradiance on tilted plane
     direct_poa = np.maximum(dni * cosd(aoi),0) #eq. 12, modified
@@ -551,20 +561,18 @@ def Antonanzas2018_POAcalc(surface_tilt,surface_azimuth,solar_zenith,solar_azimu
     #apply muneer model for diffuse irradiance on tilted plane eq. 15-16
     diffuse_sunny = _muneer2004(surface_tilt, surface_azimuth, dhi, ghi, dni_extra, solar_zenith=solar_zenith, solar_azimuth=solar_azimuth)
 
-    #if overcast, apply correction for inter table shading (eq. 19)
-    epsilon = atand(gcr*sind(surface_tilt)/(1-gcr*cosd(surface_tilt))) #derived from 2D geometry
-    beta_prime = 180 - epsilon #complementary angle
-
-    # eq. 19 - add some inter table shading to diffuse irradiance, but only when overcast
+    #if overcast, apply diffuse inter table shading (eq. 19)
+    epsilon = atand(gcr*sind(surface_tilt)/(1-gcr*cosd(surface_tilt))) 
+    beta_prime = 180 - epsilon 
     cloudy_diffuse_poa_uncorr = _muneer_overcast_diffuse(surface_tilt, dhi)
-    cloudy_diffuse_poa_factor = _muneer_overcast_diffuse(beta_prime, dhi) # diffuse irradiance blocked by adjacent rows
+    cloudy_diffuse_poa_factor = _muneer_overcast_diffuse(beta_prime, dhi) 
     diffuse_overcast = cloudy_diffuse_poa_uncorr - cloudy_diffuse_poa_factor
 
-    # when kt_prime <0.3, use eq. 14. Otherwise use regular Muneer 2004 (eq. 15-16)
+    # when kt_prime <0.3, eq. 14. Otherwise Muneer 2004 (eq. 15-16)
     diffuse_poa = np.where(overcast_ts, diffuse_overcast, diffuse_sunny)
 
-    # apply direct IAM to diffuse irradiance when it's sunny and diffuse IAM when it's overcast (eq. 25)
-    iam_diffuse = np.where(overcast_ts, iam_d, iam_b) #eq. 25
+    # apply diffuse iam when kt <0.3, direct iam when kt>0.3
+    iam_diffuse = np.where(overcast_ts| (aoi >= 90), iam_d, iam_b) #eq. 25
 
     diffuse_poa_eff = diffuse_poa * iam_diffuse 
 
