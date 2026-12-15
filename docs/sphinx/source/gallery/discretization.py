@@ -42,9 +42,9 @@ fig.subplots_adjust(wspace=0.05)
 
 # %%
 
-fig, axes = plt.subplots(3, 1, figsize=(6, 8), sharey=True)
+fig, axes = plt.subplots(4, 1, figsize=(6, 10), sharey=True)
 
-for ax, how in zip(axes, ["lead", "lag", "center"]):
+for ax, how in zip(axes, ["lead", "lag", "center", "shallower"]):
     theta.plot(ax=ax, c='k')
     satlib.discretization.discretize_angle(theta, interval=10, phase=0, how=how).plot(ax=ax)
     satlib.discretization.discretize_angle(theta, interval=10, phase=3, how=how).plot(ax=ax)
