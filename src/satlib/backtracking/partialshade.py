@@ -2,7 +2,27 @@ import satlib
 from satlib._trigd import sind, cosd, acosd, atand
 
 import numpy as np
-import warnings
+
+
+def _psbt(psza, fs, gcr):
+    arg = cosd(psza) / ((1-fs)*gcr)
+    # avoid "invalid value" warnings in arc cos
+    arg = np.where(np.abs(arg) <= 1, arg, np.nan)
+    return psza - np.sign(psza) * acosd(arg)
+
+
+def _iterative(psza, gcr, allowed_shade_fractions, max_angle):
+    if max_angle is None:
+        # an "effective infinity" value for the comparison below
+        max_angle = 181
+
+    theta = np.clip(_psbt(psza, 0, gcr), -max_angle, max_angle)
+    fss = set(allowed_shade_fractions) - {0}
+    for fss in sorted(fss):
+        candidate_tr = _psbt(psza, fss, gcr)
+        # this comparison handles both nan and theta > max_angle
+        theta = np.where(np.abs(candidate_tr) < max_angle, candidate_tr, theta)
+    return theta
 
 
 def _f(fs, gcr):
@@ -15,13 +35,6 @@ def _g(fs, gcr, max_angle):
     den = sind(max_angle)
     g = atand(num / den)
     return np.where(f < max_angle, f, g)
-
-
-def _psbt(psza, fs, gcr):
-    arg = cosd(psza) / ((1-fs)*gcr)
-    # avoid "invalid value" warnings in arc cos
-    arg = np.where(np.abs(arg) <= 1, arg, np.nan)
-    return psza - np.sign(psza) * acosd(arg)
 
 
 def _piecewise(psza, gcr, allowed_shade_fractions, max_angle):
@@ -55,17 +68,6 @@ def _piecewise(psza, gcr, allowed_shade_fractions, max_angle):
     return out
 
 
-def _iterative(psza, gcr, allowed_shade_fractions, max_angle):
-    theta = np.full(np.asarray(psza).shape, np.nan)
-    for fss in sorted(allowed_shade_fractions):
-        candidate_tr = _psbt(psza, fss, gcr)
-        if max_angle is not None:
-            candidate_tr = satlib.limits.clip_position(candidate_tr, max_angle)
-        candidate_fs = satlib.geometry.shaded_fraction(psza, candidate_tr, collector_width=gcr, pitch=1)
-        theta = np.where(np.abs(candidate_fs - fss) < 1e-4, candidate_tr, theta)
-    return theta
-
-
 def backtrack_psbt(psza, gcr, allowed_shade_fractions, max_angle,
                    how="piecewise"):
     """
@@ -88,7 +90,8 @@ def backtrack_psbt(psza, gcr, allowed_shade_fractions, max_angle,
         [unitless]
 
     max_angle : float, optional
-        Maximum allowed tracker position. [degrees]
+        Maximum allowed tracker position. If not applicable,
+        specify ``max_angle=None``. [degrees]
 
     how : {"piecewise", "iterative"}
         Which calculation method to use.  Output should not differ between them.
