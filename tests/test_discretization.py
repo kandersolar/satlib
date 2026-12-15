@@ -50,14 +50,15 @@ def test_discretize_angle(psbt, how, tol):
         assert np.all(np.abs(disc) <= np.abs(psbt))
 
 
-def test_discretize_angle_types(psbt):
+@pytest.mark.parametrize('how', ['lead', 'lag', 'center', 'shallower'])
+def test_discretize_angle_types(psbt, how):
     # Series
-    out = satlib.discretization.discretize_angle(psbt, interval=2)
+    out = satlib.discretization.discretize_angle(psbt, interval=2, how=how)
     assert isinstance(out, pd.Series)
     pd.testing.assert_index_equal(psbt.index, out.index)
 
     # array
-    out = satlib.discretization.discretize_angle(psbt.values, interval=2)
+    out = satlib.discretization.discretize_angle(psbt.values, interval=2, how=how)
     assert isinstance(out, np.ndarray)
 
     # float (not supported)

@@ -77,7 +77,8 @@ def discretize_angle(theta, interval, phase=0, how="shallower"):
     x = np.array(theta)
 
     if how == "lead":
-        return discretize_angle(x[::-1], interval, phase, how="lag")[::-1]
+        discretized = discretize_angle(x[::-1], interval, phase, how="lag")[::-1]
+        return satlib._util.fixtype(discretized)
 
     discretized = np.zeros_like(x)
 
