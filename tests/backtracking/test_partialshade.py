@@ -2,7 +2,6 @@ import satlib
 
 import numpy as np
 import pandas as pd
-import pvlib
 
 import pytest
 
@@ -39,6 +38,14 @@ def test_backtracking_psbt(psza, how):
 
     n = len(psbt) // 2
     assert np.isnan(psbt.iloc[n])
+
+
+def test_backtracking_psbt_equal(psza):
+    # iterative and piecewise methods give the same answer
+    kwargs = dict(gcr=0.4, max_angle=45, allowed_shade_fractions=[0, 0.25, 0.5, 0.75])
+    psbt1 = satlib.backtracking.backtrack_psbt(psza, **kwargs, how="iterative")
+    psbt2 = satlib.backtracking.backtrack_psbt(psza, **kwargs, how="piecewise")
+    assert np.allclose(psbt1, psbt2, equal_nan=True)
 
 
 @pytest.mark.parametrize("how", ["iterative", "piecewise"])
