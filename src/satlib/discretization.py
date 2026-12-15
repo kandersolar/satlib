@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+import satlib
 
 
 def discretize_time(theta, interval, phase=0, how="center"):
@@ -47,14 +48,14 @@ def discretize_time(theta, interval, phase=0, how="center"):
     return discretized
 
 
-def discretize_angle(theta, interval, phase=0, how="center"):
+def discretize_angle(theta, interval, phase=0, how="shallower"):
     """
     Apply angle-based discretization to a continuous tracker
     position time series.
 
     Parameters
     ----------
-    theta : pandas.Series
+    theta : numpy.array or pandas.Series
         Continuous tracker position time series to be discretized.
         1-minute time resolution is recommended.
     interval : float
@@ -63,28 +64,36 @@ def discretize_angle(theta, interval, phase=0, how="center"):
         The "phase angle" of the discretization.  Controls when
         the step change occurs in each interval.  Ranges from zero
         to ``interval``.
-    how : {"center", "lag", "lead"}
+    how : {"shallower", "center", "lag", "lead"}
         Whether the return time series leads, lags, or is centered on
-        ``theta``.
+        ``theta``.  The default "shallower" is a hybrid option
+        that leads and lags as necessary such that the output is
+        never at a steeper tilt than the input.
 
     Returns
     -------
     Discretized version of ``theta``
     """
+    x = np.array(theta)
 
     if how == "lead":
-        return discretize_angle(theta.iloc[::-1], interval, phase, how="lag").iloc[::-1]
+        discretized = discretize_angle(x[::-1], interval, phase, how="lag")[::-1]
+        return satlib._util.fixtype(discretized)
 
-    discretized = np.zeros_like(theta)
+    discretized = np.zeros_like(x)
 
-    current_level = round((theta.values[0]-phase) / interval) * interval + phase
-    if how in ["lag", "center"]:
-        threshold = interval/2 if how == "center" else interval
-        for i in range(len(theta)):
-            if abs(theta.values[i] - current_level) > threshold:
-                current_level = round((theta.values[i] - phase) / interval) * interval + phase
+    current_level = round((x[0]-phase) / interval) * interval + phase
+    if how in ["lag", "center", "shallower"]:
+        threshold = interval/2 if how in ["center", "shallower"] else interval
+        for i in range(len(x)):
+            if abs(x[i] - current_level) > threshold:
+                current_level = round((x[i] - phase) / interval) * interval + phase
             discretized[i] = current_level
     else:
         raise ValueError(f"invalid how: {how}")
+
+    if how == "shallower":
+        flag = np.abs(discretized) > np.abs(x)  # output steeper than input
+        discretized = np.where(flag, discretized - np.sign(x) * interval, discretized)
     
-    return pd.Series(discretized, theta.index)
+    return satlib._util.fixtype(discretized)
