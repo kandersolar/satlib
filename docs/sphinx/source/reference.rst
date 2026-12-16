@@ -102,3 +102,15 @@ Functions for calculating geometric quantities for trackers.
    satlib.geometry.cross_axis_tilt
    satlib.geometry.projected_solar_zenith_angle
    satlib.geometry.shaded_fraction
+
+
+Plotting
+--------
+
+Functions for visualizing tracker arrays.  Requires ``matplotlib``, which
+can be installed with ``pip install satlib[plot]``.
+
+.. autosummary::
+   :toctree: reference
+
+   satlib.plotting.plot_trackers
